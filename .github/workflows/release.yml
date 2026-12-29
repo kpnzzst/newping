@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run vet and tests
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Build release binaries
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          make build-all VERSION="$VERSION"
+          (cd bin && sha256sum newping-* > checksums.txt)
+          ls -lh bin/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --title "newping $TAG" \
+            --generate-notes \
+            bin/newping-linux-amd64 \
+            bin/newping-linux-arm64 \
+            bin/newping-windows-amd64.exe \
+            bin/newping-windows-arm64.exe \
+            bin/checksums.txt
